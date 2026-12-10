@@ -25,6 +25,7 @@ const DEFAULT_MANIFEST = {
       id: "myfans_x_promo",
       kind: "myfans_x_promo",
       title: "MyFans宣伝投稿",
+      short: "MyFans",
       description:
         "メイン投稿と、MyFansへ誘導する宣伝リプライを、1件のユニットとして数えています。",
       window: {
@@ -38,6 +39,26 @@ const DEFAULT_MANIFEST = {
         reposted_by: "reposted_by.json",
         shortlinks: "shortlinks_expanded.json",
         excluded_totsu: "excluded_totsu.json",
+      },
+    },
+    {
+      id: "region",
+      kind: "region",
+      title: "地域系アフィ垢",
+      short: "地域系",
+      description: "出会い系アプリやLINEの日程調整へ誘導する、地域名入りのXアカウントです。",
+      window: {
+        start: "2026-12-11T05:12:00+09:00",
+        end: "2026-12-11T05:30:00+09:00",
+        label: "2026-12-11 05:12 〜 05:30 JST",
+      },
+      files: {
+        accounts: "region/accounts.json",
+        posts: "region/posts.json",
+        tags: "region/tags.json",
+        links: "region/links.json",
+        network: "region/network.json",
+        growth: "region/growth.json",
       },
     },
   ],
@@ -93,6 +114,7 @@ function buildBundle() {
       id,
       kind: String(entry.kind),
       title: entry.title ? String(entry.title) : id,
+      short: entry.short ? String(entry.short) : "",
       description: entry.description ? String(entry.description) : "",
       window: entry.window || null,
     };

@@ -4,8 +4,8 @@ import { resolveKind } from "./kinds/index.js";
 import { go, parseRoute, routeHash, startRouter } from "./router.js";
 import { invalidatePosts } from "./tabs/posts.js";
 
-const BUNDLE_KEY = "kansoku.bundle.v1";
-const PASS_KEY = "kansoku.pass.v1";
+const BUNDLE_KEY = "kansoku.bundle.v2";
+const PASS_KEY = "kansoku.pass.v2";
 const MESSAGES = {
   empty: "パスワードを入力してください。",
   password: "パスワードが違います。",
@@ -27,17 +27,36 @@ function tabCount(tab, dataset) {
   }
 }
 
-function shell(dataset, tabs, activeId, ids, bundle) {
+function indexBundle(bundle) {
+  const ids = Object.keys(bundle.datasets);
+  const tabOwner = {};
+  const homeByDataset = {};
+  for (const id of ids) {
+    const kind = resolveKind(bundle.datasets[id]);
+    homeByDataset[id] = kind.home || kind.tabs?.[0]?.id || "overview";
+    for (const tab of kind.tabs || []) tabOwner[tab.id] = id;
+  }
+  return { ids, tabOwner, homeByDataset };
+}
+
+function switcherHtml(dataset, ids, bundle, homeByDataset) {
+  if (ids.length < 2) return "";
+  const links = ids.map((id) => {
+    const item = bundle.datasets[id];
+    const href = routeHash(id, homeByDataset[id] || "overview", null);
+    const on = id === dataset.id ? ` aria-current="true"` : "";
+    return `<a class="switch" href="${esc(href)}"${on}>${esc(item.short || item.title || id)}</a>`;
+  }).join("");
+  return `<div class="topbar"><div class="switcher" role="tablist" aria-label="データセット">${links}</div></div>`;
+}
+
+function shell(dataset, tabs, activeId, ids, bundle, homeByDataset) {
   const nav = tabs.map((tab) => {
     const count = tabCount(tab, dataset);
     const href = routeHash(dataset.id, tab.id, null, ids);
     const current = tab.id === activeId ? ` aria-current="page"` : "";
     return `<a class="nav-link" href="${esc(href)}"${current}><span>${esc(tab.label)}</span>${count == null ? "" : `<span class="nav-count">${esc(fmt(count))}</span>`}</a>`;
   }).join("");
-  const switcher = ids.length < 2 ? "" : `<label class="ds">データ<select id="dataset">${ids.map((id) => {
-    const item = bundle.datasets[id];
-    return `<option value="${esc(id)}"${id === dataset.id ? " selected" : ""}>${esc(item.title || id)}</option>`;
-  }).join("")}</select></label>`;
   return `<div class="shell">
     <aside class="sidebar">
       <div class="brand">
@@ -48,7 +67,6 @@ function shell(dataset, tabs, activeId, ids, bundle) {
         </div>
       </div>
       ${dataset.window?.label ? `<p class="window">${esc(dataset.window.label)}</p>` : ""}
-      ${switcher}
       <nav class="nav" aria-label="画面">${nav}</nav>
       <div class="side-foot">
         <p class="fine">復号結果はこのタブを閉じるまで残します。</p>
@@ -56,19 +74,22 @@ function shell(dataset, tabs, activeId, ids, bundle) {
         <button type="button" class="lock" id="lock">ロック</button>
       </div>
     </aside>
-    <main id="main"></main>
+    <div class="workspace">
+      ${switcherHtml(dataset, ids, bundle, homeByDataset)}
+      <main id="main"></main>
+    </div>
   </div>`;
 }
 
 function render() {
   const bundle = state.bundle;
   if (!bundle) return;
-  const ids = Object.keys(bundle.datasets);
+  const { ids, tabOwner, homeByDataset } = indexBundle(bundle);
   if (!ids.length) {
     root.innerHTML = `<p class="gate-error stand">データセットがありません。</p>`;
     return;
   }
-  const route = parseRoute(ids);
+  const route = parseRoute(ids, tabOwner, homeByDataset);
   const dataset = bundle.datasets[route.datasetId] || bundle.datasets[ids[0]];
   const kind = resolveKind(dataset);
   const tabs = kind.tabs?.length ? kind.tabs : resolveKind({ kind: "generic" }).tabs;
@@ -78,7 +99,7 @@ function render() {
   const selectionStart = focusId ? active.selectionStart : null;
   const selectionEnd = focusId ? active.selectionEnd : null;
 
-  root.innerHTML = shell(dataset, tabs, tab.id, ids, bundle);
+  root.innerHTML = shell(dataset, tabs, tab.id, ids, bundle, homeByDataset);
   const main = document.getElementById("main");
   const page = document.createElement("div");
   page.className = "page";
@@ -129,7 +150,7 @@ function showGate({ error = "", busy = false, password = "" } = {}) {
   root.innerHTML = `<div class="gate">
     <form class="gate-card" id="gate-form" autocomplete="off">
       <div class="mark lg" aria-hidden="true">観</div>
-      <p class="kicker">X → MyFans</p>
+      <p class="kicker">X の観測</p>
       <h1>観測台</h1>
       <p class="lede">パスワードで暗号化ファイルを、このブラウザの中だけで復号します。結果はこのタブを閉じるまで残します。</p>
       <label for="gate-password">パスワード</label>
@@ -210,8 +231,9 @@ root.addEventListener("click", (event) => {
 
 root.addEventListener("change", (event) => {
   if (event.target.id !== "dataset" || !state.bundle) return;
-  const ids = Object.keys(state.bundle.datasets);
-  go(event.target.value, "overview", new URLSearchParams(), ids);
+  const { ids, homeByDataset } = indexBundle(state.bundle);
+  const id = event.target.value;
+  go(id, homeByDataset[id] || "overview", new URLSearchParams(), ids);
 });
 
 startRouter(() => {

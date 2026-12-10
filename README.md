@@ -17,7 +17,19 @@ X（Twitter）上で MyFans へ誘導している宣伝投稿を、パスワー�
 - `#deleted` 消えた投稿 — 親が消えてリプだけ残ったもの
 - `#patterns` 形式パターン — メディア、本文の長さ、ハッシュタグ、リプのタイミング、定型句
 
-バンドルはトップレベルが `datasets` です。別の調査を足すときは、タブの見た目を作り替えずに kind を追加します。
+画面上部の切り替えで、もう一つのデータセット「地域系アフィ垢」に移ります。ハッシュは `#r-` で始まります。
+
+- `#r-overview` 概要
+- `#r-accounts` アカウント — フォロワー、表示中央値、表示/h、投稿/日。詳細に時刻、上位投稿、型、リンクの連鎖
+- `#r-posts` 投稿 — 新しい順。アカウント、地域、型、ハッシュタグの有無、表示数の下限
+- `#r-tags` タグ・地域 — 頻度、アカウント内の表示差、型の順位
+- `#r-links` リンク — 短縮、ASPコード、着地、使っているアカウント
+- `#r-network` ネットワーク — 連絡先、同時投稿の組
+- `#r-growth` 伸び — 投稿年齢ごとの表示と、短い時間の差分
+
+データ側が推測と記している項目（着地の `inferred`、同時投稿の組、いいね印）には「推測」と出します。
+
+バンドルはトップレベルが `datasets` です。別の調査を足すときは、タブの見た目を作り替えずに kind を追加します。タブの id はデータセットをまたいで被らないようにします。
 
 ## データを置く
 
@@ -30,9 +42,15 @@ data/orphans.json
 data/reposted_by.json
 data/shortlinks_expanded.json
 data/excluded_totsu.json
+data/region/accounts.json
+data/region/posts.json
+data/region/tags.json
+data/region/links.json
+data/region/network.json
+data/region/growth.json
 ```
 
-ファイル名を変える、または別データセットを足すときは `data/manifest.json` を置きます。例は `scripts/manifest.example.json` です。無いときは上記の MyFans 宣伝データとして読みます。
+ファイル名を変えるときは `data/manifest.json` を置きます。例は `scripts/manifest.example.json` です。無いときは、上の MyFans 宣伝と地域系アフィ垢の両方を `datasets.myfans_x_promo` と `datasets.region` として読みます。
 
 ## 暗号化する
 

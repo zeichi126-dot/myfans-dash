@@ -39,6 +39,18 @@ h2 { font-size: 16px; margin: 0 0 10px; }
 h3 { font-size: 13px; margin: 14px 0 8px; color: var(--muted); }
 
 .shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100vh; }
+.workspace { min-width: 0; display: flex; flex-direction: column; }
+.topbar { padding: 14px 28px 0; }
+.switcher { display: inline-flex; gap: 6px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: #121816; }
+.switch {
+  text-decoration: none;
+  color: var(--muted);
+  border-radius: 8px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.switch[aria-current="true"] { background: var(--gold); color: var(--gold-ink); }
 .sidebar {
   position: sticky;
   top: 0;
@@ -238,6 +250,10 @@ tr.detail td { background: #121815; }
 .pager a:hover { background: rgba(255, 255, 255, 0.05); color: var(--text); }
 .pager .is-off { opacity: 0.4; }
 .pager .is-current { color: var(--gold); font-weight: 700; }
+a.ghost { display: inline-block; text-decoration: none; }
+ol.chain { margin: 8px 0 0; padding-left: 1.2em; }
+ol.chain li { margin: 0 0 4px; word-break: break-all; }
+.detail-panel { margin-bottom: 14px; }
 .note {
   margin: 0 0 12px;
   padding: 8px 10px;
@@ -292,6 +308,7 @@ input:focus, select:focus, button:focus-visible, a:focus-visible {
 }
 @media (max-width: 860px) {
   .shell { grid-template-columns: 1fr; }
+  .topbar { padding: 10px 14px 0; }
   .sidebar { position: sticky; height: auto; z-index: 3; }
   .nav { flex-direction: row; overflow-x: auto; }
   .nav-link { white-space: nowrap; }

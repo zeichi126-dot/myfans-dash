@@ -10,5 +10,6 @@ import { posts } from "../tabs/posts.js";
 // 画面を足すときは tabs 配列に1つ足す。id がハッシュのタブ名になる。
 export const myfansKind = {
   id: "myfans_x_promo",
+  home: "overview",
   tabs: [overview, posts, formatTab, bacc, links, likebomb, deleted, patterns],
 };

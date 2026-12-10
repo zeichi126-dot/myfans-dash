@@ -5,7 +5,7 @@ export function startRouter(onChange) {
   window.addEventListener("hashchange", () => listener());
 }
 
-export function parseRoute(datasetIds) {
+export function parseRoute(datasetIds, tabOwner = {}, homeByDataset = {}) {
   const raw = location.hash.startsWith("#") ? location.hash.slice(1) : "";
   const queryAt = raw.indexOf("?");
   const pathEncoded = queryAt >= 0 ? raw.slice(0, queryAt) : raw;
@@ -22,20 +22,21 @@ export function parseRoute(datasetIds) {
     return { datasetId: bits[0], tab: bits[1], query };
   }
   if (bits.length === 1 && datasetIds.includes(bits[0])) {
-    return { datasetId: bits[0], tab: "overview", query };
+    return { datasetId: bits[0], tab: homeByDataset[bits[0]] || "overview", query };
   }
-  return { datasetId: fallback, tab: bits[0] || "overview", query };
+  const tab = bits[0] || "overview";
+  if (tabOwner[tab]) return { datasetId: tabOwner[tab], tab, query };
+  return { datasetId: fallback, tab, query };
 }
 
-export function routeHash(datasetId, tab, query, datasetIds) {
+export function routeHash(_datasetId, tab, query) {
   const params = new URLSearchParams(query || "");
   for (const [key, value] of [...params.entries()]) {
     if (value == null || value === "") params.delete(key);
   }
   const qs = params.toString();
   const suffix = qs ? `?${qs}` : "";
-  if (!datasetIds || datasetIds.length <= 1) return `#${tab}${suffix}`;
-  return `#${datasetId}/${tab}${suffix}`;
+  return `#${tab}${suffix}`;
 }
 
 export function go(datasetId, tab, query, datasetIds, { replace = false } = {}) {
