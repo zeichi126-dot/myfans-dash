@@ -1,8 +1,7 @@
 import { decryptBundle } from "./crypto.js";
-import { fmt, fmtJst, esc } from "./format.js";
-import { resolveKind } from "./kinds/index.js";
-import { go, parseRoute, routeHash, startRouter } from "./router.js";
-import { invalidatePosts } from "./tabs/posts.js";
+import { esc, fmtJst } from "./format.js";
+import { MYFANS_NAV, renderMyfans } from "./page-myfans.js";
+import { REGION_NAV, renderRegion } from "./page-region.js";
 
 const BUNDLE_KEY = "kansoku.bundle.v2";
 const PASS_KEY = "kansoku.pass.v2";
@@ -15,151 +14,226 @@ const MESSAGES = {
 };
 
 const root = document.getElementById("root");
-const state = { bundle: null };
-let lastKey = "";
+const state = { bundle: null, datasetId: "", ui: null };
+let spyLock = 0;
 
-function tabCount(tab, dataset) {
-  if (typeof tab.count !== "function") return null;
-  try {
-    return tab.count(dataset);
-  } catch {
-    return null;
-  }
-}
-
-function indexBundle(bundle) {
-  const ids = Object.keys(bundle.datasets);
-  const tabOwner = {};
-  const homeByDataset = {};
-  for (const id of ids) {
-    const kind = resolveKind(bundle.datasets[id]);
-    homeByDataset[id] = kind.home || kind.tabs?.[0]?.id || "overview";
-    for (const tab of kind.tabs || []) tabOwner[tab.id] = id;
-  }
-  return { ids, tabOwner, homeByDataset };
-}
-
-function switcherHtml(dataset, ids, bundle, homeByDataset) {
-  if (ids.length < 2) return "";
-  const links = ids.map((id) => {
-    const item = bundle.datasets[id];
-    const href = routeHash(id, homeByDataset[id] || "overview", null);
-    const on = id === dataset.id ? ` aria-current="true"` : "";
-    return `<a class="switch" href="${esc(href)}"${on}>${esc(item.short || item.title || id)}</a>`;
-  }).join("");
-  return `<div class="topbar"><div class="switcher" role="tablist" aria-label="データセット">${links}</div></div>`;
-}
-
-function shell(dataset, tabs, activeId, ids, bundle, homeByDataset) {
-  const nav = tabs.map((tab) => {
-    const count = tabCount(tab, dataset);
-    const href = routeHash(dataset.id, tab.id, null, ids);
-    const current = tab.id === activeId ? ` aria-current="page"` : "";
-    return `<a class="nav-link" href="${esc(href)}"${current}><span>${esc(tab.label)}</span>${count == null ? "" : `<span class="nav-count">${esc(fmt(count))}</span>`}</a>`;
-  }).join("");
-  return `<div class="shell">
-    <aside class="sidebar">
-      <div class="brand">
-        <div class="mark" aria-hidden="true">観</div>
-        <div>
-          <div class="brand-name">観測台</div>
-          <div class="brand-sub">${esc(dataset.title || dataset.id)}</div>
-        </div>
-      </div>
-      ${dataset.window?.label ? `<p class="window">${esc(dataset.window.label)}</p>` : ""}
-      <nav class="nav" aria-label="画面">${nav}</nav>
-      <div class="side-foot">
-        <p class="fine">復号結果はこのタブを閉じるまで残します。</p>
-        <p class="fine">バンドル ${esc(fmtJst(bundle.createdAt))}</p>
-        <button type="button" class="lock" id="lock">ロック</button>
-      </div>
-    </aside>
-    <div class="workspace">
-      ${switcherHtml(dataset, ids, bundle, homeByDataset)}
-      <main id="main"></main>
-    </div>
-  </div>`;
-}
-
-function render() {
-  const bundle = state.bundle;
-  if (!bundle) return;
-  const { ids, tabOwner, homeByDataset } = indexBundle(bundle);
-  if (!ids.length) {
-    root.innerHTML = `<p class="gate-error stand">データセットがありません。</p>`;
-    return;
-  }
-  const route = parseRoute(ids, tabOwner, homeByDataset);
-  const dataset = bundle.datasets[route.datasetId] || bundle.datasets[ids[0]];
-  const kind = resolveKind(dataset);
-  const tabs = kind.tabs?.length ? kind.tabs : resolveKind({ kind: "generic" }).tabs;
-  const tab = tabs.find((item) => item.id === route.tab) || tabs[0];
-  const active = document.activeElement;
-  const focusId = active && root.contains(active) ? active.id : "";
-  const selectionStart = focusId ? active.selectionStart : null;
-  const selectionEnd = focusId ? active.selectionEnd : null;
-
-  root.innerHTML = shell(dataset, tabs, tab.id, ids, bundle, homeByDataset);
-  const main = document.getElementById("main");
-  const page = document.createElement("div");
-  page.className = "page";
-  page.dataset.tab = tab.id;
-  main.append(page);
-  const ctx = {
-    dataset,
-    datasetIds: ids,
-    query: route.query,
-    href(tabId, query) {
-      return routeHash(dataset.id, tabId, query, ids);
-    },
-    go(tabId, query, opts) {
-      go(dataset.id, tabId, query, ids, opts);
-    },
-    readQuery() {
-      return parseRoute(ids).query;
-    },
+function freshUi() {
+  const box = (extra = {}) => ({ q: "", sort: "created", dir: "desc", limit: 40, open: new Set(), cols: false, form: "", service: "", bomb: "", min: "", region: "", template: "", hash: "", role: "", ...extra });
+  return {
+    posts: box(),
+    acc: box({ sort: "n" }),
+    bacc: box({ sort: "posts", limit: 40 }),
+    links: box({ limit: 40 }),
+    bombs: box({ sort: "likes", limit: 40 }),
+    deleted: box({ limit: 40 }),
+    groups: box({ limit: 20 }),
+    racc: box({ sort: "followers" }),
+    rposts: box(),
+    rtags: box({ cols: false }),
+    rlinks: box({ limit: 40 }),
+    rnet: box({ limit: 30 }),
+    rgrowth: box({ cols: false, limit: 30 }),
   };
-  try {
-    tab.render(page, ctx);
-  } catch (error) {
-    console.error(error);
-    page.innerHTML = `<p class="gate-error">この画面を表示できませんでした。</p>`;
-  }
-  if (route.tab !== tab.id) {
-    page.insertAdjacentHTML("afterbegin", `<p class="note">「${esc(route.tab)}」という画面はこのデータセットにありません。</p>`);
-  }
-  const key = `${dataset.id}/${tab.id}`;
-  if (key !== lastKey) {
-    window.scrollTo(0, 0);
-    lastKey = key;
-  }
+}
+
+function datasetOf(id) {
+  if (!state.bundle) return "";
+  if (String(id || "").startsWith("r-") || id === "region") return "region";
+  return "myfans_x_promo";
+}
+
+function navItems(ds) {
+  return ds?.kind === "region" || ds?.id === "region" ? REGION_NAV : MYFANS_NAV;
+}
+
+function shell(ds) {
+  const ids = Object.keys(state.bundle.datasets);
+  const items = navItems(ds);
+  const pills = items.map(([id, label, count]) => {
+    const n = typeof count === "function" ? count(ds) : null;
+    const badge = n == null ? "" : `<span class="c">${esc(String(n))}</span>`;
+    return `<a href="#${id}" data-jump="${id}">${esc(label)}${badge}</a>`;
+  }).join("");
+  const switcher = ids.length < 2 ? "" : `<div class="ds">${ids.map((id) => {
+    const item = state.bundle.datasets[id];
+    const home = id === "region" ? "r-overview" : "overview";
+    const on = (id === "region" ? ds.id === "region" : ds.id !== "region") ? " on" : "";
+    return `<a class="${on}" href="#${home}" data-jump="${home}">${esc(item.short || item.title || id)}</a>`;
+  }).join("")}</div>`;
+  return `<div class="wrap">
+    <header class="top">
+      <div>
+        <div class="brand"><span class="logo" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 22 22"><polyline points="3,16 8,10 12,13 19,5" fill="none" stroke="#fff" stroke-width="2"/></svg></span><div><h1>観測台</h1><p class="sub">${esc(ds.title || "宣伝投稿の観測")}</p></div></div>
+        <p class="upd"><span>期間 ${esc(ds.window?.label || "—")}</span><span>バンドル ${esc(fmtJst(state.bundle.createdAt))}</span></p>
+      </div>
+      <div>${switcher}<button type="button" id="lock">ログアウト</button></div>
+    </header>
+    <div class="notice"><span aria-hidden="true">!</span><div>【推測】は、いいねした人や運営者を直接見た結果ではありません。データ側が推測と記したもの、または比率・同時刻・コードの一致からの推定です。データ不足は、その項目を観測していない状態で、0とは違います。</div></div>
+    <nav class="pills" aria-label="画面">${pills}</nav>
+    <div id="stage"></div>
+  </div>
+  <button type="button" class="topbtn" id="to-top" aria-label="上へ">↑</button>`;
+}
+
+function renderStage() {
+  const ds = state.bundle.datasets[state.datasetId];
+  const html = ds?.id === "region" || ds?.kind === "region" ? renderRegion(ds, state.ui) : renderMyfans(ds, state.ui);
+  const stage = document.getElementById("stage");
+  const y = window.scrollY;
+  const focus = document.activeElement;
+  const focusId = focus && stage?.contains(focus) ? focus.id : "";
+  const start = focusId ? focus.selectionStart : null;
+  const end = focusId ? focus.selectionEnd : null;
+  stage.innerHTML = html;
+  window.scrollTo(0, y);
   if (focusId) {
-    const node = root.querySelector(`#${CSS.escape(focusId)}`);
+    const node = document.getElementById(focusId);
     if (node) {
       node.focus();
-      if (typeof selectionStart === "number" && node.setSelectionRange) {
-        try { node.setSelectionRange(selectionStart, selectionEnd); } catch { /* number inputs */ }
+      if (typeof start === "number" && node.setSelectionRange) {
+        try { node.setSelectionRange(start, end); } catch { /* ignore */ }
       }
     }
+  }
+  markNav();
+}
+
+function markNav() {
+  const y = 80;
+  let current = "";
+  for (const section of document.querySelectorAll("#stage section[id]")) {
+    if (section.getBoundingClientRect().top <= y) current = section.id;
+  }
+  if (!current) current = document.querySelector("#stage section[id]")?.id || "";
+  document.querySelectorAll("nav.pills a").forEach((a) => a.classList.toggle("on", a.dataset.jump === current));
+  if (current && location.hash !== `#${current}` && !spyLock) {
+    history.replaceState(null, "", `#${current}`);
+  }
+}
+
+function showApp(bundle) {
+  state.bundle = bundle;
+  state.ui = freshUi();
+  const hash = location.hash.replace("#", "").split("?")[0];
+  state.datasetId = datasetOf(hash);
+  if (!state.bundle.datasets[state.datasetId]) state.datasetId = Object.keys(bundle.datasets)[0];
+  document.body.dataset.view = "app";
+  root.innerHTML = shell(state.bundle.datasets[state.datasetId]);
+  renderStage();
+  const target = document.getElementById(hash);
+  if (target) target.scrollIntoView();
+  window.addEventListener("scroll", () => { if (!spyLock) markNav(); }, { passive: true });
+}
+
+function sectionState(id) {
+  const map = {
+    posts: "posts", "mf-accounts": "acc", bacc: "bacc", links: "links", likebomb: "bombs",
+    deleted: "deleted", groups: "groups", "r-accounts": "racc", "r-posts": "rposts",
+    "r-tags": "rtags", "r-links": "rlinks", "r-network": "rnet", "r-growth": "rgrowth",
+    "t-posts": "posts", "t-acc": "acc", "t-bacc": "bacc", "t-links": "links", "t-bomb": "bombs",
+    "t-del": "deleted", "t-bgrp": "groups", "t-aff": "groups", "t-sync": "groups",
+    "t-racc": "racc", "t-rposts": "rposts", "t-tmpl": "rtags", "t-rlinks": "rlinks",
+    "t-rsync": "rnet", "t-growth": "rgrowth", "t-lift": "rtags", "t-reg": "rtags", "t-phrase": "posts",
+  };
+  return state.ui[map[id]];
+}
+
+let timer = 0;
+function onInput(event) {
+  const node = event.target.closest("[data-sec]");
+  if (!node) return;
+  const box = state.ui[node.dataset.sec];
+  if (!box) return;
+  const apply = () => {
+    box[node.dataset.key] = node.value.trim();
+    box.limit = 40;
+    renderStage();
+  };
+  if (node.tagName === "SELECT") apply();
+  else {
+    clearTimeout(timer);
+    timer = setTimeout(apply, 180);
+  }
+}
+
+function onClick(event) {
+  const jump = event.target.closest("[data-jump]");
+  if (jump) {
+    const id = jump.dataset.jump;
+    const next = datasetOf(id);
+    if (next !== state.datasetId) {
+      event.preventDefault();
+      state.datasetId = next;
+      root.innerHTML = shell(state.bundle.datasets[next]);
+      renderStage();
+      document.getElementById(id)?.scrollIntoView();
+      history.replaceState(null, "", `#${id}`);
+    }
+    return;
+  }
+  if (event.target.closest("#lock")) { lock(); return; }
+  if (event.target.closest("#to-top")) { window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+  const more = event.target.closest("[data-more]");
+  if (more) {
+    const box = sectionState(more.dataset.more);
+    if (box) { box.limit += 40; renderStage(); }
+    return;
+  }
+  const all = event.target.closest("[data-all]");
+  if (all) {
+    const box = sectionState(all.dataset.all);
+    if (box) { box.limit = 100000; renderStage(); }
+    return;
+  }
+  const cols = event.target.closest("[data-cols]");
+  if (cols) {
+    const box = sectionState(cols.dataset.cols);
+    if (box) { box.cols = !box.cols; renderStage(); }
+    return;
+  }
+  if (event.target.closest("[data-clear]")) {
+    const id = event.target.closest("section")?.id;
+    const box = sectionState(id);
+    if (box) {
+      for (const key of ["q", "form", "service", "bomb", "min", "region", "template", "hash", "role"]) box[key] = "";
+      renderStage();
+    }
+    return;
+  }
+  const th = event.target.closest("th[data-k]");
+  if (th) {
+    const box = sectionState(th.dataset.table);
+    if (!box) return;
+    const key = th.dataset.k;
+    if (box.sort === key) box.dir = box.dir === "desc" ? "asc" : "desc";
+    else { box.sort = key; box.dir = "desc"; }
+    renderStage();
+    return;
+  }
+  if (event.target.closest("a,button,input,select")) return;
+  const tr = event.target.closest("tr[data-open]");
+  if (tr) {
+    const box = sectionState(tr.dataset.table);
+    if (!box) return;
+    const id = tr.dataset.open;
+    if (box.open.has(id)) box.open.delete(id);
+    else box.open.add(id);
+    renderStage();
   }
 }
 
 function showGate({ error = "", busy = false, password = "" } = {}) {
   document.body.dataset.view = "gate";
-  lastKey = "";
-  root.innerHTML = `<div class="gate">
-    <form class="gate-card" id="gate-form" autocomplete="off">
-      <div class="mark lg" aria-hidden="true">観</div>
-      <p class="kicker">X の観測</p>
-      <h1>観測台</h1>
-      <p class="lede">パスワードで暗号化ファイルを、このブラウザの中だけで復号します。結果はこのタブを閉じるまで残します。</p>
-      <label for="gate-password">パスワード</label>
-      <input id="gate-password" name="password" type="password" autocomplete="current-password" ${busy ? "disabled" : ""}>
-      <p id="gate-error" class="gate-error" role="alert">${esc(error)}</p>
-      <button class="primary" id="gate-submit" type="submit" ${busy ? "disabled" : ""}>${busy ? "復号しています…" : "開く"}</button>
-      <p class="fine">鍵の導出に数十万回の計算を使うため、開くまで数秒かかることがあります。</p>
-    </form>
-  </div>`;
+  root.innerHTML = `<div class="gate"><form class="gate-card" id="gate-form" autocomplete="off">
+    <span class="logo" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 22 22"><polyline points="3,16 8,10 12,13 19,5" fill="none" stroke="#fff" stroke-width="2"/></svg></span>
+    <h1>観測台</h1>
+    <p class="sub">パスワードで暗号化ファイルを、このブラウザの中だけで復号します。結果はこのタブを閉じるまで残します。</p>
+    <label for="gate-password">パスワード</label>
+    <input id="gate-password" name="password" type="password" autocomplete="current-password" ${busy ? "disabled" : ""}>
+    <p id="gate-error" class="gate-error" role="alert">${esc(error)}</p>
+    <button class="pri" id="gate-submit" type="submit" ${busy ? "disabled" : ""}>${busy ? "復号しています…" : "開く"}</button>
+    <p class="sm mut">鍵の導出に数十万回の計算を使うため、数秒かかることがあります。</p>
+  </form></div>`;
   const form = document.getElementById("gate-form");
   const input = document.getElementById("gate-password");
   if (password && input) input.value = password;
@@ -167,33 +241,21 @@ function showGate({ error = "", busy = false, password = "" } = {}) {
   form?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const value = String(new FormData(form).get("password") ?? "");
-    if (!value) {
-      showGate({ error: MESSAGES.empty });
-      return;
-    }
+    if (!value) { showGate({ error: MESSAGES.empty }); return; }
     showGate({ busy: true });
-    try {
-      showApp(await unlock(value));
-    } catch (err) {
-      showGate({ error: MESSAGES[err.code] || MESSAGES.password, password: value });
-    }
+    try { showApp(await unlock(value)); }
+    catch (err) { showGate({ error: MESSAGES[err.code] || MESSAGES.password, password: value }); }
   });
 }
 
 async function loadEncrypted() {
   let response;
-  try {
-    response = await fetch("./data.enc", { cache: "no-store" });
-  } catch {
-    throw Object.assign(new Error("network"), { code: "network" });
-  }
+  try { response = await fetch("./data.enc", { cache: "no-store" }); }
+  catch { throw Object.assign(new Error("network"), { code: "network" }); }
   if (response.status === 404) throw Object.assign(new Error("missing"), { code: "missing" });
   if (!response.ok) throw Object.assign(new Error("network"), { code: "network" });
-  try {
-    return await response.json();
-  } catch {
-    throw Object.assign(new Error("format"), { code: "format" });
-  }
+  try { return await response.json(); }
+  catch { throw Object.assign(new Error("format"), { code: "format" }); }
 }
 
 async function unlock(password) {
@@ -205,62 +267,49 @@ async function unlock(password) {
     sessionStorage.removeItem(PASS_KEY);
   } catch {
     sessionStorage.removeItem(BUNDLE_KEY);
-    try { sessionStorage.setItem(PASS_KEY, password); } catch { /* 容量不足でも、このタブでは開いたままにする */ }
+    try { sessionStorage.setItem(PASS_KEY, password); } catch { /* 容量不足 */ }
   }
   return bundle;
 }
 
-function showApp(bundle) {
-  state.bundle = bundle;
-  document.body.dataset.view = "app";
-  render();
-}
-
 function lock() {
-  invalidatePosts();
   sessionStorage.removeItem(BUNDLE_KEY);
   sessionStorage.removeItem(PASS_KEY);
   state.bundle = null;
-  history.replaceState(null, "", `${location.pathname}${location.search}`);
+  history.replaceState(null, "", location.pathname + location.search);
   showGate();
 }
 
-root.addEventListener("click", (event) => {
-  if (event.target.closest("#lock")) lock();
-});
-
-root.addEventListener("change", (event) => {
-  if (event.target.id !== "dataset" || !state.bundle) return;
-  const { ids, homeByDataset } = indexBundle(state.bundle);
-  const id = event.target.value;
-  go(id, homeByDataset[id] || "overview", new URLSearchParams(), ids);
-});
-
-startRouter(() => {
-  if (state.bundle) render();
+root.addEventListener("click", onClick);
+root.addEventListener("input", onInput);
+root.addEventListener("change", onInput);
+window.addEventListener("hashchange", () => {
+  if (!state.bundle) return;
+  const id = location.hash.replace("#", "").split("?")[0];
+  if (!id) return;
+  const next = datasetOf(id);
+  if (next !== state.datasetId && state.bundle.datasets[next]) {
+    state.datasetId = next;
+    root.innerHTML = shell(state.bundle.datasets[next]);
+    renderStage();
+  }
+  spyLock = 1;
+  document.getElementById(id)?.scrollIntoView();
+  setTimeout(() => { spyLock = 0; markNav(); }, 500);
 });
 
 async function boot() {
   const cached = sessionStorage.getItem(BUNDLE_KEY);
   if (cached) {
-    try {
-      showApp(JSON.parse(cached));
-      return;
-    } catch {
-      sessionStorage.removeItem(BUNDLE_KEY);
-    }
+    try { showApp(JSON.parse(cached)); return; }
+    catch { sessionStorage.removeItem(BUNDLE_KEY); }
   }
   const saved = sessionStorage.getItem(PASS_KEY);
   if (saved) {
     showGate({ busy: true });
-    try {
-      showApp(await unlock(saved));
-      return;
-    } catch {
-      sessionStorage.removeItem(PASS_KEY);
-    }
+    try { showApp(await unlock(saved)); return; }
+    catch { sessionStorage.removeItem(PASS_KEY); }
   }
   showGate();
 }
-
 boot();
