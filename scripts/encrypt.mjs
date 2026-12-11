@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * data/ の JSON を1つのバンドルにまとめ、PBKDF2-SHA256 + AES-256-GCM で暗号化する。
+ * data/ の MyFans の JSON を1つのバンドルにまとめ、PBKDF2-SHA256 + AES-256-GCM で暗号化する。
  * 依存パッケージは使わない。
  *
  *   SITE_PASSWORD='...' node scripts/encrypt.mjs
@@ -39,26 +39,6 @@ const DEFAULT_MANIFEST = {
         reposted_by: "reposted_by.json",
         shortlinks: "shortlinks_expanded.json",
         excluded_totsu: "excluded_totsu.json",
-      },
-    },
-    {
-      id: "region",
-      kind: "region",
-      title: "地域系アフィ垢",
-      short: "地域系",
-      description: "出会い系アプリやLINEの日程調整へ誘導する、地域名入りのXアカウントです。",
-      window: {
-        start: "2026-12-11T05:12:00+09:00",
-        end: "2026-12-11T05:30:00+09:00",
-        label: "2026-12-11 05:12 〜 05:30 JST",
-      },
-      files: {
-        accounts: "region/accounts.json",
-        posts: "region/posts.json",
-        tags: "region/tags.json",
-        links: "region/links.json",
-        network: "region/network.json",
-        growth: "region/growth.json",
       },
     },
   ],

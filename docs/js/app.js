@@ -1,10 +1,9 @@
 import { decryptBundle } from "./crypto.js";
 import { esc, fmtJst } from "./format.js";
 import { MYFANS_NAV, renderMyfans } from "./page-myfans.js";
-import { REGION_NAV, renderRegion } from "./page-region.js";
 
-const BUNDLE_KEY = "kansoku.bundle.v2";
-const PASS_KEY = "kansoku.pass.v2";
+const BUNDLE_KEY = "myfansdash.bundle.v1";
+const PASS_KEY = "myfansdash.pass.v1";
 const MESSAGES = {
   empty: "パスワードを入力してください。",
   password: "パスワードが違います。",
@@ -14,7 +13,7 @@ const MESSAGES = {
 };
 
 const root = document.getElementById("root");
-const state = { bundle: null, datasetId: "", ui: null };
+const state = { bundle: null, datasetId: "myfans_x_promo", ui: null };
 let spyLock = 0;
 
 function freshUi() {
@@ -27,46 +26,22 @@ function freshUi() {
     bombs: box({ sort: "likes", limit: 40 }),
     deleted: box({ limit: 40 }),
     groups: box({ limit: 20 }),
-    racc: box({ sort: "followers" }),
-    rposts: box(),
-    rtags: box({ cols: false }),
-    rlinks: box({ limit: 40 }),
-    rnet: box({ limit: 30 }),
-    rgrowth: box({ cols: false, limit: 30 }),
   };
 }
 
-function datasetOf(id) {
-  if (!state.bundle) return "";
-  if (String(id || "").startsWith("r-") || id === "region") return "region";
-  return "myfans_x_promo";
-}
-
-function navItems(ds) {
-  return ds?.kind === "region" || ds?.id === "region" ? REGION_NAV : MYFANS_NAV;
-}
-
 function shell(ds) {
-  const ids = Object.keys(state.bundle.datasets);
-  const items = navItems(ds);
-  const pills = items.map(([id, label, count]) => {
+  const pills = MYFANS_NAV.map(([id, label, count]) => {
     const n = typeof count === "function" ? count(ds) : null;
     const badge = n == null ? "" : `<span class="c">${esc(String(n))}</span>`;
     return `<a href="#${id}" data-jump="${id}">${esc(label)}${badge}</a>`;
   }).join("");
-  const switcher = ids.length < 2 ? "" : `<div class="ds">${ids.map((id) => {
-    const item = state.bundle.datasets[id];
-    const home = id === "region" ? "r-overview" : "overview";
-    const on = (id === "region" ? ds.id === "region" : ds.id !== "region") ? " on" : "";
-    return `<a class="${on}" href="#${home}" data-jump="${home}">${esc(item.short || item.title || id)}</a>`;
-  }).join("")}</div>`;
   return `<div class="wrap">
     <header class="top">
       <div>
-        <div class="brand"><span class="logo" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 22 22"><polyline points="3,16 8,10 12,13 19,5" fill="none" stroke="#fff" stroke-width="2"/></svg></span><div><h1>観測台</h1><p class="sub">${esc(ds.title || "宣伝投稿の観測")}</p></div></div>
+        <div class="brand"><span class="logo" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 22 22"><polyline points="3,16 8,10 12,13 19,5" fill="none" stroke="#fff" stroke-width="2"/></svg></span><div><h1>MyFans 観測ツール</h1><p class="sub">${esc(ds.title || "MyFans宣伝投稿")}</p></div></div>
         <p class="upd"><span>期間 ${esc(ds.window?.label || "—")}</span><span>バンドル ${esc(fmtJst(state.bundle.createdAt))}</span></p>
       </div>
-      <div>${switcher}<button type="button" id="lock">ログアウト</button></div>
+      <div><button type="button" id="lock">ログアウト</button></div>
     </header>
     <div class="notice"><span aria-hidden="true">!</span><div>【推測】は、いいねした人や運営者を直接見た結果ではありません。データ側が推測と記したもの、または比率・同時刻・コードの一致からの推定です。データ不足は、その項目を観測していない状態で、0とは違います。</div></div>
     <nav class="pills" aria-label="画面">${pills}</nav>
@@ -77,7 +52,7 @@ function shell(ds) {
 
 function renderStage() {
   const ds = state.bundle.datasets[state.datasetId];
-  const html = ds?.id === "region" || ds?.kind === "region" ? renderRegion(ds, state.ui) : renderMyfans(ds, state.ui);
+  const html = renderMyfans(ds, state.ui);
   const stage = document.getElementById("stage");
   const y = window.scrollY;
   const focus = document.activeElement;
@@ -115,7 +90,6 @@ function showApp(bundle) {
   state.bundle = bundle;
   state.ui = freshUi();
   const hash = location.hash.replace("#", "").split("?")[0];
-  state.datasetId = datasetOf(hash);
   if (!state.bundle.datasets[state.datasetId]) state.datasetId = Object.keys(bundle.datasets)[0];
   document.body.dataset.view = "app";
   root.innerHTML = shell(state.bundle.datasets[state.datasetId]);
@@ -128,12 +102,9 @@ function showApp(bundle) {
 function sectionState(id) {
   const map = {
     posts: "posts", "mf-accounts": "acc", bacc: "bacc", links: "links", likebomb: "bombs",
-    deleted: "deleted", groups: "groups", "r-accounts": "racc", "r-posts": "rposts",
-    "r-tags": "rtags", "r-links": "rlinks", "r-network": "rnet", "r-growth": "rgrowth",
+    deleted: "deleted", groups: "groups",
     "t-posts": "posts", "t-acc": "acc", "t-bacc": "bacc", "t-links": "links", "t-bomb": "bombs",
-    "t-del": "deleted", "t-bgrp": "groups", "t-aff": "groups", "t-sync": "groups",
-    "t-racc": "racc", "t-rposts": "rposts", "t-tmpl": "rtags", "t-rlinks": "rlinks",
-    "t-rsync": "rnet", "t-growth": "rgrowth", "t-lift": "rtags", "t-reg": "rtags", "t-phrase": "posts",
+    "t-del": "deleted", "t-bgrp": "groups", "t-aff": "groups", "t-sync": "groups", "t-phrase": "posts",
   };
   return state.ui[map[id]];
 }
@@ -157,20 +128,6 @@ function onInput(event) {
 }
 
 function onClick(event) {
-  const jump = event.target.closest("[data-jump]");
-  if (jump) {
-    const id = jump.dataset.jump;
-    const next = datasetOf(id);
-    if (next !== state.datasetId) {
-      event.preventDefault();
-      state.datasetId = next;
-      root.innerHTML = shell(state.bundle.datasets[next]);
-      renderStage();
-      document.getElementById(id)?.scrollIntoView();
-      history.replaceState(null, "", `#${id}`);
-    }
-    return;
-  }
   if (event.target.closest("#lock")) { lock(); return; }
   if (event.target.closest("#to-top")) { window.scrollTo({ top: 0, behavior: "smooth" }); return; }
   const more = event.target.closest("[data-more]");
@@ -226,7 +183,7 @@ function showGate({ error = "", busy = false, password = "" } = {}) {
   document.body.dataset.view = "gate";
   root.innerHTML = `<div class="gate"><form class="gate-card" id="gate-form" autocomplete="off">
     <span class="logo" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 22 22"><polyline points="3,16 8,10 12,13 19,5" fill="none" stroke="#fff" stroke-width="2"/></svg></span>
-    <h1>観測台</h1>
+    <h1>MyFans 観測ツール</h1>
     <p class="sub">パスワードで暗号化ファイルを、このブラウザの中だけで復号します。結果はこのタブを閉じるまで残します。</p>
     <label for="gate-password">パスワード</label>
     <input id="gate-password" name="password" type="password" autocomplete="current-password" ${busy ? "disabled" : ""}>
@@ -287,12 +244,6 @@ window.addEventListener("hashchange", () => {
   if (!state.bundle) return;
   const id = location.hash.replace("#", "").split("?")[0];
   if (!id) return;
-  const next = datasetOf(id);
-  if (next !== state.datasetId && state.bundle.datasets[next]) {
-    state.datasetId = next;
-    root.innerHTML = shell(state.bundle.datasets[next]);
-    renderStage();
-  }
   spyLock = 1;
   document.getElementById(id)?.scrollIntoView();
   setTimeout(() => { spyLock = 0; markNav(); }, 500);
